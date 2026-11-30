@@ -145,6 +145,22 @@
         </div>
       </div>
 
+      <!-- ═══ FAQ : section dépliable ═══ -->
+      <div class="faq-section">
+        <button class="faq-toggle" @click="toggleFaq" :aria-expanded="faqOpen" :aria-controls="'faq-panel'">
+          <span>{{ faqTitle }}</span>
+          <span class="faq-chevron" :class="{ open: faqOpen }">▾</span>
+        </button>
+        <div v-if="faqOpen" id="faq-panel" class="faq-panel" data-test="faq-section">
+          <h3>{{ t('pilot.dashboard.faqHeading') }}</h3>
+          <p class="faq-subtitle">{{ t('pilot.dashboard.faqSubtitle') }}</p>
+          <div v-for="(item, idx) in faqItems" :key="idx" class="faq-item">
+            <p class="faq-q"><strong>{{ item.q }}</strong></p>
+            <p class="faq-a">{{ item.a }}</p>
+          </div>
+        </div>
+      </div>
+
       <div v-if="activities.length" class="activities-section">
         <h3>{{ t('pilot.dashboard.recentActivity') }}</h3>
         <div v-for="a in activities.slice(0,4)" :key="a.id" class="activity-item">
@@ -171,8 +187,10 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { auth } from '../../shared/auth'
 import api from '../../shared/api'
 import { useI18n } from '../../i18n'
+import { useFAQ } from '../../shared/faq'
 
 const { t, intlLocale } = useI18n()
+const { faqOpen, toggleFaq, faqTitle } = useFAQ()
 
 const user = computed(() => auth.user)
 const today = computed(() => new Date().toLocaleDateString(intlLocale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))
@@ -199,6 +217,13 @@ const cacheAvailable = ref(false)
 const lastSync = ref(null)
 const floorplanSpaces = ref([])
 const floorplanLoading = ref(false)
+
+const faqItems = ref([
+  { q: 'Comment ajouter un article à la note ?', a: 'Allez dans la section Service, sélectionnez une table, puis ajoutez les articles depuis le menu.' },
+  { q: 'Comment envoyer une commande en cuisine ?', a: 'Depuis la note de la table, cliquez sur « Envoyer en cuisine » pour dispatch les articles.' },
+  { q: 'Où trouver mes validations en attente ?', a: 'Utilisez l\'action rapide « ✅ Validations » ou accédez à la section Validations depuis le menu.' },
+  { q: 'Comment scanner un code-barres ?', a: 'Utilisez l\'action rapide « 📷 Scanner » depuis le Dashboard pour accéder au scanner QR/code-barres.' },
+])
 
 async function loadFloorplan() {
   floorplanLoading.value = true
