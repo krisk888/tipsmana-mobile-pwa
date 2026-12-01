@@ -1,7 +1,9 @@
 /**
  * OrdersList.vue — unit tests
  * Tests: render, load order list, expand/collapse, filter, error handling, empty state,
- *        notification sound uses shared kds.js playNewOrderSound
+ *        notification sound uses shared kds.js playNewOrderSound,
+ *        knownIds tracking (new order detected even when pending count unchanged),
+ *        reportKitchenOrders integration, loadSeq race condition, busy double-click guard
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -11,10 +13,19 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 vi.mock('../../src/shared/api')
 vi.mock('../../src/shared/kds', () => ({
   playNewOrderSound: vi.fn(),
+  findNewOrders: vi.fn((known, orders) => {
+    if (!known.size) return []
+    return (orders || []).filter(o => !known.has(o.id))
+  }),
+}))
+vi.mock('../../src/shared/kitchenWatch', () => ({
+  reportKitchenOrders: vi.fn(),
+  vibrateNewOrder: vi.fn(),
 }))
 
 import { api } from '../../src/shared/api'
-import { playNewOrderSound } from '../../src/shared/kds'
+import { playNewOrderSound, findNewOrders } from '../../src/shared/kds'
+import { reportKitchenOrders } from '../../src/shared/kitchenWatch'
 import OrdersListView from '../../src/views/orders/OrdersList.vue'
 
 // ── Helpers ──────────────────────────────────────────────
@@ -303,6 +314,86 @@ describe('OrdersList.vue', () => {
       await wrapper.vm.pollOrders()
       await wrapper.vm.$nextTick()
       expect(playNewOrderSound).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('knownIds tracking (kds.js findNewOrders)', () => {
+    it('ne joue PAS le son quand une commande existante change de statut (pas de nouvelle commande)', async () => {
+      playNewOrderSound.mockClear()
+      // Initial: 2 pending orders
+      api.get.mockResolvedValue({
+        success: true,
+        data: {
+          station: 'cuisine',
+          items: [
+            makeOrder({ id: 'order-1', status: 'pending', created_at: new Date(Date.now() - 60000).toISOString() }),
+            makeOrder({ id: 'order-2', status: 'pending', created_at: new Date(Date.now() - 30000).toISOString() }),
+          ],
+        },
+      })
+      const wrapper = mountComponent()
+      await vi.waitUntil(() => wrapper.find('.order-card').exists(), { timeout: 3000 })
+      playNewOrderSound.mockClear()
+
+      // Poll: order-1 moved to preparing, order-2 still pending — same pending count (1), no new orders
+      api.get.mockResolvedValue({
+        success: true,
+        data: {
+          station: 'cuisine',
+          items: [
+            makeOrder({ id: 'order-1', status: 'preparing', created_at: new Date(Date.now() - 60000).toISOString() }),
+            makeOrder({ id: 'order-2', status: 'pending', created_at: new Date(Date.now() - 30000).toISOString() }),
+          ],
+        },
+      })
+      await wrapper.vm.pollOrders()
+      await wrapper.vm.$nextTick()
+      expect(playNewOrderSound).not.toHaveBeenCalled()
+    })
+
+    it('joue le son quand une nouvelle commande arrive même si le compte pending ne change pas', async () => {
+      playNewOrderSound.mockClear()
+      // Initial: 2 pending orders
+      api.get.mockResolvedValue({
+        success: true,
+        data: {
+          station: 'cuisine',
+          items: [
+            makeOrder({ id: 'order-1', status: 'pending', created_at: new Date(Date.now() - 60000).toISOString() }),
+            makeOrder({ id: 'order-2', status: 'pending', created_at: new Date(Date.now() - 30000).toISOString() }),
+          ],
+        },
+      })
+      const wrapper = mountComponent()
+      await vi.waitUntil(() => wrapper.find('.order-card').exists(), { timeout: 3000 })
+      playNewOrderSound.mockClear()
+
+      // Poll: order-1 moved to preparing (pending count drops to 1), but order-3 (NEW) arrives as pending (count back to 2)
+      // Current buggy code: no sound (count didn't change). Fixed code: sound fires (order-3 is new).
+      api.get.mockResolvedValue({
+        success: true,
+        data: {
+          station: 'cuisine',
+          items: [
+            makeOrder({ id: 'order-1', status: 'preparing', created_at: new Date(Date.now() - 60000).toISOString() }),
+            makeOrder({ id: 'order-2', status: 'pending', created_at: new Date(Date.now() - 30000).toISOString() }),
+            makeOrder({ id: 'order-3', status: 'pending', created_at: new Date().toISOString() }),
+          ],
+        },
+      })
+      await wrapper.vm.pollOrders()
+      await wrapper.vm.$nextTick()
+      expect(playNewOrderSound).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('reportKitchenOrders integration', () => {
+    it('appelle reportKitchenOrders après chargement des commandes', async () => {
+      reportKitchenOrders.mockClear()
+      api.get.mockResolvedValue(defaultApiResponse(3))
+      const wrapper = mountComponent()
+      await vi.waitUntil(() => wrapper.find('.order-card').exists(), { timeout: 3000 })
+      expect(reportKitchenOrders).toHaveBeenCalled()
     })
   })
 })
