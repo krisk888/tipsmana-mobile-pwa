@@ -118,6 +118,8 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import api from '../../shared/api'
 import { useI18n } from '../../i18n'
 import { playNewOrderSound } from '../../shared/kds'
+import { reportKitchenOrders, vibrateNewOrder } from '../../shared/kitchenWatch'
+import { findNewOrders, withStatus } from '../../shared/kds'
 
 const { t } = useI18n()
 
@@ -130,6 +132,11 @@ const filter = ref('all')
 
 const actionLoading = ref({})
 const now = ref(Date.now())
+
+// ── knownIds tracking + race condition + double-click guard ──
+const knownIds = new Set()
+let loadSeq = 0
+const busy = ref({})
 
 // ── Urgency helpers ──────────────────────────────────────
 function ageMinutes(dateStr) {
@@ -230,49 +237,68 @@ function extractList(res) {
 }
 
 async function loadOrders() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = null
   try {
     const res = await api.get('/cash/kds/cuisine?include_served=true')
-    orders.value = extractList(res)
+    if (seq !== loadSeq) return // stale response, ignore
+    const list = extractList(res)
+    // Report to kitchen watch for badge sync
+    reportKitchenOrders(list)
+    // Track known order IDs
+    knownIds.clear()
+    list.forEach(o => knownIds.add(o.id))
+    orders.value = list
     // Auto-expand first pending order
     const firstPending = orders.value.find(o => o.status === 'pending')
     if (firstPending && !Object.keys(expanded.value).length) {
       expanded.value[firstPending.id] = true
     }
+    error.value = null
   } catch (e) {
+    if (seq !== loadSeq) return
     error.value = e.message || t('orders.errors.unreachable')
     if (!orders.value.length) orders.value = []
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 // ── Item validation (pending → preparing → ready → served) ──
 async function validateItem(order, itemIndex) {
   const key = order.id + '-' + itemIndex
+  if (busy.value[key]) return
+  busy.value = { ...busy.value, [key]: true }
   actionLoading.value = { ...actionLoading.value, [key]: true }
   try {
     const station = order.station || 'cuisine'
     await api.post(`/cash/kds/${station}/orders/${order.id}/validate`, {
       item_index: itemIndex,
     })
-    // Update local state immediately for responsiveness
-    const items = [...order.items]
+    // Optimistic update using withStatus from kds.js
+    const updatedOrder = withStatus(order, order.items[itemIndex].status === 'pending' ? 'preparing' : 'ready')
+    // Preserve the specific item status from the status flow
     const statusFlow = { pending: 'preparing', preparing: 'ready', ready: 'served' }
+    const items = [...order.items]
     items[itemIndex] = { ...items[itemIndex], status: statusFlow[items[itemIndex].status] || items[itemIndex].status }
-    order.items = items
-    // Recompute order status
+    // Recompute order status from items
     const statuses = items.map(i => i.status)
     const allServed = statuses.filter(s => s === 'served').length === statuses.length
     const allReady = statuses.filter(s => s === 'ready' || s === 'served').length === statuses.length
     const anyPreparing = statuses.filter(s => s === 'preparing').length > 0
-    if (allServed) order.status = 'served'
-    else if (allReady) order.status = 'ready'
-    else if (anyPreparing) order.status = 'preparing'
+    if (allServed) updatedOrder.status = 'served'
+    else if (allReady) updatedOrder.status = 'ready'
+    else if (anyPreparing) updatedOrder.status = 'preparing'
+    // Update in-place
+    const idx = orders.value.findIndex(o => o.id === order.id)
+    if (idx !== -1) orders.value[idx] = updatedOrder
   } catch (e) {
     console.error('Validation échouée:', e.message || e)
   } finally {
+    const next = { ...busy.value }
+    delete next[key]
+    busy.value = next
     actionLoading.value = { ...actionLoading.value, [key]: false }
   }
 }
@@ -282,20 +308,27 @@ let refreshTimer
 let pollTimer
 
 async function pollOrders() {
+  const seq = ++loadSeq
   try {
     const res = await api.get('/cash/kds/cuisine?include_served=true')
+    if (seq !== loadSeq) return // stale response, ignore
     const newOrders = extractList(res)
-    const prevCount = orders.value.length
-    const prevPending = orders.value.filter(o => o.status === 'pending').length
+    // Detect truly new orders (not previously seen) using knownIds
+    const fresh = findNewOrders(knownIds, newOrders)
+    // Report to kitchen watch for badge sync
+    reportKitchenOrders(newOrders)
+    // Track known order IDs
+    knownIds.clear()
+    newOrders.forEach(o => knownIds.add(o.id))
     orders.value = newOrders
-    const newPending = newOrders.filter(o => o.status === 'pending').length
-    // Son si nouvelle commande en attente
-    if (newPending > prevPending) {
+    // Sound + toast only for genuinely new orders
+    if (fresh.length) {
       playNewOrderSound()
+      vibrateNewOrder()
     }
     // Auto-expand first pending
     const firstPending = newOrders.find(o => o.status === 'pending')
-    if (firstPending && prevCount === 0) {
+    if (firstPending && !Object.keys(expanded.value).length) {
       expanded.value = { [firstPending.id]: true }
     }
   } catch (_) { /* silent poll fail */ }
