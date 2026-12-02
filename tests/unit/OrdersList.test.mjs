@@ -17,6 +17,18 @@ vi.mock('../../src/shared/kds', () => ({
     if (!known.size) return []
     return (orders || []).filter(o => !known.has(o.id))
   }),
+  withStatus: vi.fn((order, status) => {
+    const rank = { pending: 0, printing: 0, printed: 0, preparing: 1, ready: 2, served: 3 }[status]
+    return {
+      ...order,
+      status,
+      items: (order.items || []).map(i => (
+        rank > ({ pending: 0, printing: 0, printed: 0, preparing: 1, ready: 2, served: 3 }[i.status] || 0)
+          ? { ...i, status }
+          : i
+      )),
+    }
+  }),
 }))
 vi.mock('../../src/shared/kitchenWatch', () => ({
   reportKitchenOrders: vi.fn(),
@@ -394,6 +406,53 @@ describe('OrdersList.vue', () => {
       const wrapper = mountComponent()
       await vi.waitUntil(() => wrapper.find('.order-card').exists(), { timeout: 3000 })
       expect(reportKitchenOrders).toHaveBeenCalled()
+    })
+  })
+
+  describe('validateItem — statut de commande après validation', () => {
+    it('calcule le statut de la commande sur les items promis par withStatus, pas sur les items originaux', async () => {
+      // Scénario : 2 items, tous les deux 'preparing'.
+      // On valide l'item 0 (preparing → ready).
+      // Avec le bug : items = [...order.items] utilise les items originaux.
+      //   afterStatus = [{status:'ready'},{status:'preparing'}] → anyPreparing=true → statut='preparing'
+      // Avec le fix : items = [...updatedOrder.items] utilise les items promus.
+      //   afterStatus = [{status:'served'},{status:'ready'}] → allReady=true → statut='ready'
+      // Le statut correct est 'ready' (tous les items sont ready ou served).
+      api.get.mockResolvedValue({
+        success: true,
+        data: {
+          station: 'cuisine',
+          items: [
+            makeOrder({ id: 'order-1', status: 'pending', created_at: new Date(Date.now() - 60000).toISOString() }),
+            makeOrder({
+              id: 'order-2',
+              status: 'preparing',
+              created_at: new Date(Date.now() - 30000).toISOString(),
+              items: [
+                { name: 'Entrée', qty: 1, note: null, status: 'preparing' },
+                { name: 'Plat principal', qty: 1, note: null, status: 'preparing' },
+              ],
+            }),
+          ],
+        },
+      })
+      const wrapper = mountComponent()
+      await vi.waitUntil(() => wrapper.find('.order-card').exists(), { timeout: 3000 })
+
+      // Valider l'item 'preparing' (index 0) de la deuxième commande
+      const cards = wrapper.findAll('.order-card')
+      await cards[1].trigger('click')
+      await wrapper.vm.$nextTick()
+      const validateBtn = wrapper.find('.item-action-ready')
+      expect(validateBtn.exists()).toBe(true)
+      await validateBtn.trigger('click')
+      await wrapper.vm.$nextTick()
+
+      // Après validation : item0 passe à 'served' (preparing→ready→served via withStatus+advance),
+      // item1 reste 'ready' (promu par withStatus).
+      // Le statut de la commande devrait être 'ready' (tous les items sont ready ou served).
+      const updatedOrder = wrapper.vm.orders.find(o => o.id === 'order-2')
+      expect(updatedOrder.status).toBe('ready')
     })
   })
 })

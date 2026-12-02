@@ -280,7 +280,7 @@ async function validateItem(order, itemIndex) {
     const updatedOrder = withStatus(order, order.items[itemIndex].status === 'pending' ? 'preparing' : 'ready')
     // Preserve the specific item status from the status flow
     const statusFlow = { pending: 'preparing', preparing: 'ready', ready: 'served' }
-    const items = [...order.items]
+    const items = [...updatedOrder.items]
     items[itemIndex] = { ...items[itemIndex], status: statusFlow[items[itemIndex].status] || items[itemIndex].status }
     // Recompute order status from items
     const statuses = items.map(i => i.status)
