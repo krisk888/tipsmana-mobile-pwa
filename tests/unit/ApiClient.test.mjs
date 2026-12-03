@@ -10,6 +10,7 @@ vi.mock('../../src/i18n', () => ({
   t: (key) => key,
 }))
 
+import { offlineStore } from '../../src/shared/offlineStore'
 import { api } from '../../src/shared/api'
 
 // Helper: mock fetch qui respecte le signal AbortController
@@ -96,6 +97,59 @@ describe('ApiClient', () => {
       expect(error.message).toBe('common.errors.timeout')
 
       global.AbortController = originalAbortController
+    })
+  })
+
+  describe('_invalidateRelated — couverture des préfixes de mutation', () => {
+    const dashboardKeys = [
+      '/dashboard/bundle',
+      '/dashboard/hourly-stats',
+      '/floorplan/spaces',
+    ]
+
+    const mutationPrefixes = [
+      '/cash/',
+      '/costs/',
+      '/orders/',
+      '/products/',
+      '/floorplan/',
+      '/stock/',
+      '/inventory/',
+    ]
+
+    beforeEach(() => {
+      vi.spyOn(offlineStore, 'invalidateCached').mockResolvedValue()
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    for (const prefix of mutationPrefixes) {
+      it(`invalide le cache dashboard après mutation ${prefix}...`, async () => {
+        const spy = vi.spyOn(offlineStore, 'invalidateCached').mockResolvedValue()
+
+        await api._invalidateRelated(`${prefix}dispatch`)
+
+        const calls = spy.mock.calls.map(c => c[0])
+        // Le cache exact de la route est toujours invalidé en premier
+        expect(calls[0]).toBe(api._cacheKey(`${prefix}dispatch`))
+        // Les clés dashboard sont invalidées pour tous les préfixes couverts
+        for (const key of dashboardKeys) {
+          expect(calls).toContain(api._cacheKey(key))
+        }
+        spy.mockRestore()
+      })
+    }
+
+    it('invalide le cache exact de la route mutée en premier', async () => {
+      const spy = vi.spyOn(offlineStore, 'invalidateCached').mockResolvedValue()
+
+      await api._invalidateRelated('/cash/dispatch')
+
+      const calls = spy.mock.calls.map(c => c[0])
+      expect(calls[0]).toBe(api._cacheKey('/cash/dispatch'))
+      spy.mockRestore()
     })
   })
 

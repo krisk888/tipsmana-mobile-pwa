@@ -85,9 +85,20 @@ class ApiClient {
   async _invalidateRelated(path) {
     // Invalide le cache exact
     await offlineStore.invalidateCached(this._cacheKey(path))
-    // Invalide aussi les routes de dashboard qui pourraient être affectées
-    // par une mutation stock/inventory (données KPI + horaire + plan de salle)
-    if (path.includes('/stock/') || path.includes('/inventory/')) {
+    // Invalide le cache dashboard pour toutes les mutations qui
+    // affectent les KPIs, les stats horaires ou le plan de salle.
+    // Couvre : cash (dispatch/KDS), costs (factures), orders,
+    // products (catalogue), floorplan (tables), stock, inventory.
+    const DASHBOARD_PREFIXES = [
+      '/cash/',
+      '/costs/',
+      '/orders/',
+      '/products/',
+      '/floorplan/',
+      '/stock/',
+      '/inventory/',
+    ]
+    if (DASHBOARD_PREFIXES.some(p => path.includes(p))) {
       await offlineStore.invalidateCached(this._cacheKey('/dashboard/bundle'))
       await offlineStore.invalidateCached(this._cacheKey('/dashboard/hourly-stats'))
       await offlineStore.invalidateCached(this._cacheKey('/floorplan/spaces'))
