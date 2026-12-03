@@ -1,0 +1,20 @@
+fix(orders): corriger le calcul du statut de commande après validation d'item
+
+Le bug : validateItem() utilisait [...order.items] (items originaux)
+au lieu de [...updatedOrder.items] (items apres promotion withStatus)
+pour recalculer le statut de la commande apres mise a jour optimiste.
+
+Consequence : quand withStatus promeut tous les items au statut cible
+(ex: 'ready'), mais qu'un autre item reste a un statut inferieur dans
+les items originaux, le recalcul du statut de commande se basait sur
+des donnees perimees, produisant un statut incorrect.
+
+Fix : utiliser updatedOrder.items (promus par withStatus) comme base
+pour le calcul du statut de commande apres avancement de l'item cible.
+
+Test ajoute : OrdersList.test.mjs — valide que le statut de commande
+est correct apres validation d'un item 'preparing' quand un autre
+item est aussi 'preparing' (scenario ou le bug se manifestait).
+
+Impact : statut de commande affiche correctement dans la PWA apres
+chaque validation d'item cuisine.
