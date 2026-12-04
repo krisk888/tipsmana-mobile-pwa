@@ -72,6 +72,7 @@ const authStore = useAuthStore()
 const email = ref('boss@restoducoin.fr')
 const password = ref('RestoDuCoin2026!')
 const loadingRole = ref(null)
+const error = ref('')
 
 // Rôles avec leur route de redirection dédiée (libellé : common.roles.<role>)
 const roles = [
@@ -86,9 +87,11 @@ const roles = [
 
 async function quickLoginAs(r) {
   loadingRole.value = r.role
+  error.value = ''
   authStore.error = null
   try {
     const ok = await authStore.quickLogin(r.role)
+    if (!ok) error.value = authStore.error || "Connexion rapide échouée"
     if (ok) router.push(r.route)
   } finally {
     loadingRole.value = null
@@ -96,11 +99,15 @@ async function quickLoginAs(r) {
 }
 
 async function handleLogin() {
+  error.value = ''
   authStore.error = null
   try {
     const ok = await authStore.login(email.value, password.value, 'OWNER')
+    if (!ok) error.value = authStore.error || "Identifiants incorrects"
     if (ok) router.push('/pilot')
-  } catch (e) { /* erreur dans le store */ }
+  } catch (e) {
+    error.value = authStore.error || "Erreur de connexion"
+  }
 }
 </script>
 
