@@ -42,6 +42,21 @@
         </div>
       </div>
 
+      <!-- ═══ Commandes récentes ═══ -->
+      <div v-if="recentOrders.length" class="recent-orders">
+        <h3>{{ t('pilot.dashboard.recentOrders') }}</h3>
+        <router-link v-for="o in recentOrders" :key="o.id" to="/orders" class="recent-order-card">
+          <div class="ro-header">
+            <span class="ro-ticket">{{ o.ticket_ref || '#' + o.id }}</span>
+            <span class="ro-status" :class="'status-' + o.status">{{ statusLabel(o.status) }}</span>
+          </div>
+          <div class="ro-meta">
+            <span>{{ o.items?.length || 0 }} {{ t('orders.itemsShort', { count: o.items?.length || 0 }) }}</span>
+            <span class="ro-age">{{ timeAgo(o.created_at) }}</span>
+          </div>
+        </router-link>
+      </div>
+
       <!-- ═══ Plan de salle : occupation en direct ═══ -->
       <div class="floorplan-widget" v-if="floorplanSpaces.length">
         <h3>{{ t('pilot.dashboard.floorplan') }}
@@ -199,6 +214,7 @@ const cacheAvailable = ref(false)
 const lastSync = ref(null)
 const floorplanSpaces = ref([])
 const floorplanLoading = ref(false)
+const recentOrders = ref([])
 
 async function loadFloorplan() {
   floorplanLoading.value = true
@@ -373,6 +389,11 @@ function timeAgo(iso) {
   return new Date(iso).toLocaleDateString(intlLocale())
 }
 
+function statusLabel(s) {
+  const known = ['pending', 'printing', 'printed', 'preparing', 'ready', 'served']
+  return known.includes(s) ? t(`orders.status.${s}`) : (s || '—')
+}
+
 // api.js avale l'offline (retour { success, offline, queued }) sans lever d'erreur :
 // on détecte ce cas via l'absence de données exploitables dans la réponse.
 function hasUsableData(data) {
@@ -408,18 +429,20 @@ async function loadDashboard() {
   }
 }
 
-// Fetch orders count independently (fallback si l'API dashboard ne le fournit pas)
-async function loadOrdersCount() {
+// Fetch orders independently: recent orders widget + pending count fallback
+async function loadRecentOrders() {
   try {
     const res = await api.get('/cash/kds/cuisine')
     const data = res?.data?.data || res?.data || res || {}
     const orders = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : [])
+    const sorted = [...orders].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    recentOrders.value = sorted.slice(0, 3)
+    // Fallback for pending orders count if dashboard didn't provide it
     const pending = orders.filter(o => o.status !== 'served').length
-    // Only override if the dashboard response didn't already provide pending_orders
     if (pendingOrdersCount.value === 0 && pending > 0) {
       pendingOrdersCount.value = pending
     }
-  } catch { /* silencieux — widget reste à 0 */ }
+  } catch { /* silencieux — widget reste vide */ }
 }
 
 let refreshTimer
@@ -432,7 +455,7 @@ onMounted(() => {
     cacheAvailable.value = true
   }
   loadDashboard()
-  loadOrdersCount()
+  loadRecentOrders()
   loadFloorplan()
   loadHourlyStats()
   refreshTimer = setInterval(() => {
@@ -607,4 +630,25 @@ onUnmounted(() => {
 .fp-mini-dot.occupee { background: rgba(245,158,11,0.2); color: #fbbf24; }
 .fp-mini-dot.addition { background: rgba(239,68,68,0.2); color: #fca5a5; }
 .fp-mini-dot:active { transform: scale(0.9); }
-</style>
+
+/* ═══ Commandes récentes ═══ */
+.recent-orders { margin-bottom: 20px; }
+.recent-orders h3 { font-size: 14px; color: #aaa; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+.recent-order-card {
+  display: block; text-decoration: none; color: inherit;
+  background: #1a1a2e; border: 1px solid #2a2a40; border-radius: 12px;
+  padding: 12px 14px; margin-bottom: 8px;
+  transition: border-color 0.2s, background 0.2s;
+}
+.recent-order-card:active { background: #1e1e32; border-color: #3a3a52; }
+.ro-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.ro-ticket { font-size: 14px; font-weight: 700; color: #fff; }
+.ro-status { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; }
+.ro-status.status-pending { background: rgba(245,158,11,0.15); color: #f59e0b; }
+.ro-status.status-printing { background: rgba(245,158,11,0.15); color: #f59e0b; }
+.ro-status.status-printed { background: rgba(139,139,139,0.15); color: #9ca3af; }
+.ro-status.status-preparing { background: rgba(99,102,241,0.15); color: #818cf8; }
+.ro-status.status-ready { background: rgba(16,185,129,0.15); color: #10b981; }
+.ro-status.status-served { background: rgba(100,116,139,0.15); color: #94a3b8; }
+.ro-meta { display: flex; justify-content: space-between; font-size: 12px; color: #666; }
+.ro-age { color: #888; white-space: nowrap; }</style>
