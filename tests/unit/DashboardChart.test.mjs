@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
 
 // ── Mock shared modules ────────────────────────────
 vi.mock('../../src/shared/api')
@@ -22,6 +23,7 @@ import { api } from '../../src/shared/api'
 import Dashboard from '../../src/views/pilot/Dashboard.vue'
 
 function mountDashboard() {
+  setActivePinia(createPinia())
   return mount(Dashboard, {
     global: {
       plugins: [

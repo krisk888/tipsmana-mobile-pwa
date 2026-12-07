@@ -1,7 +1,13 @@
 <template>
   <div class="pilot-dashboard">
     <header class="page-header">
-      <h2>{{ t('pilot.dashboard.greeting', { name: user?.first_name || t('common.roles.OWNER') }) }}</h2>
+      <div class="header-row">
+        <h2>{{ t('pilot.dashboard.greeting', { name: user?.first_name || t('common.roles.OWNER') }) }}</h2>
+        <router-link to="/notifications" class="notif-bell" :aria-label="t('pilot.dashboard.notifications')">
+          🔔
+          <span v-if="notificationCount > 0" class="notif-badge">{{ notificationCount > 99 ? '99+' : notificationCount }}</span>
+        </router-link>
+      </div>
       <p class="date">{{ today }}</p>
     </header>
 
@@ -171,11 +177,15 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { auth } from '../../shared/auth'
 import api from '../../shared/api'
 import { useI18n } from '../../i18n'
+import { useAuthStore } from '../../stores/authStore'
 
 const { t, intlLocale } = useI18n()
 
 const user = computed(() => auth.user)
 const today = computed(() => new Date().toLocaleDateString(intlLocale(), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))
+
+const authStore = useAuthStore()
+const notificationCount = computed(() => authStore.notificationCount)
 
 const dashboard = ref({
   today_revenue: 0, today_transactions: 0,
@@ -448,8 +458,19 @@ onUnmounted(() => {
 
 <style scoped>
 .pilot-dashboard { padding: 16px; padding-bottom: 80px; }
-.page-header { margin-bottom: 20px; }
+.page-header { margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; }
 .page-header h2 { font-size: 22px; color: #fff; margin: 0; }
+.header-row { display: flex; align-items: center; gap: 12px; width: 100%; justify-content: space-between; }
+.notif-bell {
+  position: relative; color: #fff; font-size: 20px; text-decoration: none;
+  padding: 4px 8px; border-radius: 8px; transition: background 0.2s;
+}
+.notif-bell:hover { background: rgba(255,255,255,0.1); }
+.notif-badge {
+  position: absolute; top: -2px; right: -2px; background: #ef4444; color: #fff;
+  font-size: 10px; font-weight: 700; min-width: 16px; height: 16px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center; padding: 0 4px;
+}
 .date { font-size: 13px; color: #888; margin: 4px 0 0; }
 
 /* ═══ Widget récapitulatif — Commandes en cours + CA du jour ═══ */
