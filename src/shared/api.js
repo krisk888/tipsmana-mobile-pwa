@@ -17,6 +17,12 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api/v1'
 // Timeout de requête en ms — les requêtes lentes sur mobile ne bloquent plus l'UI
 const REQUEST_TIMEOUT = 10_000
 
+// Retry : nombre maximal de tentatives après l'échec initial
+const MAX_RETRIES = 3
+
+// Retry : délai de base pour le backoff exponentiel (ms)
+const BASE_RETRY_DELAY = 1_000
+
 // Types de requêtes mutables (POST/PUT/PATCH/DELETE)
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
@@ -100,6 +106,34 @@ class ApiClient {
   }
 
   /**
+   * Pause pour backoff exponentiel.
+   */
+  _sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms))
+  }
+
+  /**
+   * Détermine si une erreur est réessayable (réseau transitoire ou 5xx).
+   * Ne retente PAS : erreurs 4xx, timeout (AbortError), erreurs auth.
+   */
+  _isRetryable(err) {
+    // Timeout → pas de retry (l'utilisateur attendait déjà 10s)
+    if (err.name === 'AbortError') return false
+    // Erreur réseau (TypeError « Failed to fetch ») → retry
+    if (err instanceof TypeError) return true
+    // 5xx serveur → retry
+    if (err.status && err.status >= 500) return true
+    return false
+  }
+
+  /**
+   * Delai de retry avec backoff exponentiel : 1s, 2s, 4s…
+   */
+  _retryDelay(attempt) {
+    return BASE_RETRY_DELAY * Math.pow(2, attempt - 1)
+  }
+
+  /**
    * Queue une requête pour rejeu quand online
    */
   async _queueRequest(method, path, body) {
@@ -149,55 +183,83 @@ class ApiClient {
       }
     }
 
-    // ── Mode EN-LIGNE avec timeout ──
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
+    // ── Mode EN-LIGNE avec timeout + retry ──
+    let lastErr = null
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
 
-    try {
-      config.signal = controller.signal
-      const res = await fetch(url, config)
-      clearTimeout(timeoutId)
+      try {
+        config.signal = controller.signal
+        const res = await fetch(url, config)
+        clearTimeout(timeoutId)
 
-      // Auto-refresh on 401
-      if (res.status === 401 && this.getRefreshToken()) {
-        const refreshed = await this._refreshToken()
-        if (refreshed) {
-          headers['Authorization'] = `Bearer ${this.getToken()}`
-          const retryRes = await fetch(url, { ...config, headers })
-          return this._handleResponse(path, method, retryRes)
-        }
-      }
-
-      // Token expired & refresh failed → force logout
-      if (res.status === 401) {
-        this._forceLogout()
-        throw new Error(t('common.errors.sessionExpired'))
-      }
-
-      return this._handleResponse(path, method, res)
-    } catch (err) {
-      clearTimeout(timeoutId)
-      // Une requête abortée par timeout n'est ni un bug réseau ni une mutation
-      // à mettre en file — c'est une erreur d'expiration qu'on remonte telle quelle
-      if (err.name === 'AbortError') {
-        throw new Error(t('common.errors.timeout'))
-      }
-      // Fallback réseau : cache pour les GET, file d'attente pour les mutations
-      if (!replay && (err.name === 'TypeError' || err.message?.includes('fetch'))) {
-        if (!MUTATION_METHODS.has(method)) {
-          const cached = await this._getCachedResponse(path)
-          if (cached) {
-            return { ...cached, offline: true, fromCache: true }
+        // Auto-refresh on 401
+        if (res.status === 401 && this.getRefreshToken()) {
+          const refreshed = await this._refreshToken()
+          if (refreshed) {
+            headers['Authorization'] = `Bearer ${this.getToken()}`
+            const retryRes = await fetch(url, { ...config, headers })
+            return await this._handleResponse(path, method, retryRes)
           }
         }
-        // Queue les mutations même en cas d'échec réseau non détecté
-        if (MUTATION_METHODS.has(method)) {
-          await this._queueRequest(method, path, body)
-          return { success: true, offline: true, queued: true, method, path }
+
+        // Token expired & refresh failed → force logout
+        if (res.status === 401) {
+          this._forceLogout()
+          throw new Error(t('common.errors.sessionExpired'))
+        }
+
+        return await this._handleResponse(path, method, res)
+      } catch (err) {
+        clearTimeout(timeoutId)
+        lastErr = err
+
+        // Timeout → pas de retry (l'utilisateur attendait déjà 10s)
+        if (err.name === 'AbortError') {
+          throw new Error(t('common.errors.timeout'))
+        }
+
+        // Pas de retry sur les erreurs non réessayables
+        if (!this._isRetryable(err)) {
+          // Fallback réseau : cache pour les GET, file d'attente pour les mutations
+          if (!replay && (err.name === 'TypeError' || err.message?.includes('fetch'))) {
+            if (!MUTATION_METHODS.has(method)) {
+              const cached = await this._getCachedResponse(path)
+              if (cached) {
+                return { ...cached, offline: true, fromCache: true }
+              }
+            }
+            if (MUTATION_METHODS.has(method)) {
+              await this._queueRequest(method, path, body)
+              return { success: true, offline: true, queued: true, method, path }
+            }
+          }
+          throw err
+        }
+
+        // Dernière tentative échouée → on lance le fallback avant de jeter
+        if (attempt === MAX_RETRIES) break
+
+        // Backoff exponentiel avant la prochaine tentative
+        await this._sleep(this._retryDelay(attempt + 1))
+      }
+    }
+
+    // Toutes les tentatives ont échoué → fallback identique à l'ancien comportement
+    if (!replay && (lastErr.name === 'TypeError' || lastErr.message?.includes('fetch'))) {
+      if (!MUTATION_METHODS.has(method)) {
+        const cached = await this._getCachedResponse(path)
+        if (cached) {
+          return { ...cached, offline: true, fromCache: true }
         }
       }
-      throw err
+      if (MUTATION_METHODS.has(method)) {
+        await this._queueRequest(method, path, body)
+        return { success: true, offline: true, queued: true, method, path }
+      }
     }
+    throw lastErr
   }
 
   async _handleResponse(path, method, res) {
