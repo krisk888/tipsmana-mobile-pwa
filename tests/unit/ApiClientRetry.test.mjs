@@ -14,18 +14,21 @@ import { api } from '../../src/shared/api'
 /**
  * Mock fetch qui résout immédiatement (pas de setTimeout, compatible fake timers).
  * Quand response est null, la promesse reste en attente (simule un réseau qui ne répond pas).
+ * Pas de listener abort sur les promesses null — mockRejectedValue gère le rejet.
  */
 function makeFetchMock(response) {
   return vi.fn((_url, config) => {
+    if (response === null) {
+      // Promesse qui ne se résout jamais — le timeout AbortController interrompt
+      return new Promise(() => {})
+    }
     return new Promise((resolve, reject) => {
       if (config?.signal) {
         config.signal.addEventListener('abort', () => {
           reject(new DOMException('The operation was aborted.', 'AbortError'))
         })
       }
-      if (response !== null && response !== undefined) {
-        resolve(response)
-      }
+      resolve(response)
     })
   })
 }
@@ -90,6 +93,47 @@ describe('ApiClient retry', () => {
       const result = await promise
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(result.data).toEqual([])
+    })
+
+    it('retente sur 429 (rate limit) et réussit au 2e essai', async () => {
+      const fetchMock = makeFetchMock(null)
+      fetchMock
+        .mockResolvedValueOnce({ ok: false, status: 429, text: () => Promise.resolve('') })
+        .mockResolvedValueOnce({ ok: true, status: 200, text: () => Promise.resolve('{"data":[]}') })
+      global.fetch = fetchMock
+
+      const promise = api.get('/dashboard/bundle')
+
+      // 1ère tentative : 429 → retryable
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      // Advance past the 1st retry delay
+      await vi.advanceTimersByTimeAsync(1000)
+
+      const result = await promise
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(result.data).toEqual([])
+    })
+
+    it('abandonne après maxRetries sur 429 et lance la dernière erreur', async () => {
+      const fetchMock = makeFetchMock(null)
+      fetchMock.mockResolvedValue({ ok: false, status: 429, text: () => Promise.resolve('') })
+      global.fetch = fetchMock
+
+      const promise = api.get('/dashboard/bundle')
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(fetchMock).toHaveBeenCalledTimes(4)
+
+      await expect(promise).rejects.toThrow()
     })
 
     it('ne retente PAS sur 4xx (erreur client)', async () => {

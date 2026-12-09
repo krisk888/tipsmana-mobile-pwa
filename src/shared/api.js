@@ -123,6 +123,8 @@ class ApiClient {
     if (err instanceof TypeError) return true
     // 5xx serveur → retry
     if (err.status && err.status >= 500) return true
+    // 429 rate limit → retry
+    if (err.status === 429) return true
     return false
   }
 
