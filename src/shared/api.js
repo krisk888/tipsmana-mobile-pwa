@@ -26,6 +26,11 @@ const BASE_RETRY_DELAY = 1_000
 // Types de requêtes mutables (POST/PUT/PATCH/DELETE)
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
+// Dédoublonnage : les requêtes GET concurrentes vers le même URL partagent
+// une seule promesse pour éviter les appels réseau redondants (ex: 2 widgets
+// de dashboard qui fetchent /dashboard/bundle en même temps).
+const _pendingRequests = new Map()
+
 class ApiClient {
   constructor() {
     this.baseUrl = API_BASE
@@ -186,6 +191,26 @@ class ApiClient {
     }
 
     // ── Mode EN-LIGNE avec timeout + retry ──
+    // Dédoublonnage : les GET concurrents vers le même endpoint partagent
+    // une seule promesse pour éviter les appels réseau redondants.
+    const cacheKey = this._cacheKey(path)
+    const dedupKey = `${method}:${cacheKey}`
+    if (method === 'GET' && !replay && !_pendingRequests.has(dedupKey)) {
+      const dedupPromise = this._requestWithRetry(method, path, body, options, url, config, headers, replay)
+      _pendingRequests.set(dedupKey, dedupPromise)
+      dedupPromise.finally(() => {
+        _pendingRequests.delete(dedupKey)
+      })
+      return dedupPromise
+    }
+    if (method === 'GET' && !replay && _pendingRequests.has(dedupKey)) {
+      return _pendingRequests.get(dedupKey)
+    }
+
+    return this._requestWithRetry(method, path, body, options, url, config, headers, replay)
+  }
+
+  async _requestWithRetry(method, path, body, options, url, config, headers, replay) {
     let lastErr = null
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       const controller = new AbortController()
