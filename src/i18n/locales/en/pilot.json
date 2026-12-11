@@ -45,6 +45,7 @@
       "actionValidations": "✅ Approvals",
       "actionScan": "📷 Scan",
       "actionStock": "📦 Inventory",
+      "notifications": "Notifications",
       "timeAgo": {
         "justNow": "just now",
         "minutes": "{n} min ago",
