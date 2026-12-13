@@ -155,4 +155,5 @@ describe('Dashboard.vue — Graphique horaire', () => {
     expect(legendItems[0].text()).toContain('CA')
     expect(legendItems[1].text()).toContain('Commandes')
   })
+
 })

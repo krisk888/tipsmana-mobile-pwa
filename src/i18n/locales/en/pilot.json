@@ -26,6 +26,7 @@
       "tableTitleServer": "Table {number} — {state} ({server})",
       "hourlyActivity": "Hourly activity",
       "hourlyUnavailable": "Hourly data unavailable",
+      "now": "Now",
       "chartRevenueTitle": "{label} — Revenue: {amount}",
       "chartOrdersTitle": "{label} — {count} order(s)",
       "legendRevenue": "Revenue",

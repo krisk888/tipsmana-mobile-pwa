@@ -106,6 +106,16 @@
             text-anchor="middle" fill="#666" font-size="8">
             {{ h.shortLabel }}
           </text>
+          <!-- Ligne « Maintenant » — heure actuelle -->
+          <line v-if="nowIndex >= 0"
+            :x1="barX(nowIndex) + barWidth + 1" :y1="marginTop"
+            :x2="barX(nowIndex) + barWidth + 1" :y2="chartHeight - marginBottom"
+            stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />
+          <text v-if="nowIndex >= 0"
+            :x="barX(nowIndex) + barWidth + 1" :y="marginTop - 2"
+            text-anchor="middle" fill="#ef4444" font-size="8" font-weight="700">
+            {{ t('pilot.dashboard.now') }}
+          </text>
         </svg>
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-dot ca"></span> {{ t('pilot.dashboard.legendRevenue') }}</span>
@@ -217,6 +227,12 @@ async function loadFloorplan() {
 const hourlyStats = ref([])
 const chartLoading = ref(false)
 const chartError = ref(null)
+const nowHour = ref(new Date().getHours())
+
+const nowIndex = computed(() => {
+  if (!hourlyStats.value.length) return -1
+  return hourlyStats.value.findIndex(h => h.hour === nowHour.value)
+})
 const marginLeft = 36
 const marginRight = 8
 const marginTop = 8
@@ -431,11 +447,13 @@ onMounted(() => {
     lastSync.value = cached.savedAt
     cacheAvailable.value = true
   }
+  nowHour.value = new Date().getHours()
   loadDashboard()
   loadOrdersCount()
   loadFloorplan()
   loadHourlyStats()
   refreshTimer = setInterval(() => {
+    nowHour.value = new Date().getHours()
     loadDashboard()
     loadFloorplan()
     loadHourlyStats()

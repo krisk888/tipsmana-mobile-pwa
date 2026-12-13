@@ -26,6 +26,7 @@
       "tableTitleServer": "Table {number} — {state} ({server})",
       "hourlyActivity": "Activité horaire",
       "hourlyUnavailable": "Données horaires non disponibles",
+      "now": "Maintenant",
       "chartRevenueTitle": "{label} — CA: {amount}",
       "chartOrdersTitle": "{label} — {count} commande(s)",
       "legendRevenue": "CA",
