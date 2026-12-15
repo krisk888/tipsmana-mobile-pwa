@@ -138,6 +138,12 @@ const routes = [
     component: () => import('./views/halls/plan-salle.vue'),
     meta: { titleKey: 'common.titles.halls', icon: 'halls', auth: true, roles: ['OWNER', 'MANAGER', 'VENTES', 'SERVEUR'] }
   },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('./views/NotFound.vue'),
+    meta: { titleKey: 'common.notFound.title', guest: true }
+  },
 ]
 
 const router = createRouter({

@@ -79,6 +79,11 @@
       "unexpected": "Respuesta inesperada del servidor",
       "generic": "Se ha producido un error",
       "login": "Error de conexión"
+    },
+    "notFound": {
+      "title": "Página no encontrada",
+      "detail": "La dirección que ha introducido no existe o ha sido movida.",
+      "goHome": "Volver al inicio"
     }
   }
 }

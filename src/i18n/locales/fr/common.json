@@ -79,6 +79,11 @@
       "unexpected": "Réponse inattendue du serveur",
       "generic": "Une erreur est survenue",
       "login": "Erreur de connexion"
+    },
+    "notFound": {
+      "title": "Page introuvable",
+      "detail": "L'adresse que vous avez saisie n'existe pas ou a été déplacée.",
+      "goHome": "Retour à l'accueil"
     }
   }
 }

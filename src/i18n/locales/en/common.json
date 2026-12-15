@@ -79,6 +79,11 @@
       "unexpected": "Unexpected server response",
       "generic": "Something went wrong",
       "login": "Login error"
+    },
+    "notFound": {
+      "title": "Page not found",
+      "detail": "The address you entered does not exist or has been moved.",
+      "goHome": "Go to home"
     }
   }
 }
