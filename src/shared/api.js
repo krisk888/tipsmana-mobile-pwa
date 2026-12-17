@@ -6,6 +6,7 @@
  *  - En mode hors-ligne : sert le cache + queue les mutations
  *  - En ligne : flush automatique des requêtes en attente
  *  - Auto-refresh du token JWT sur 401
+ *  - Rafraîchissement proactif du token 2 min avant l'expiration
  *  - Détection online/offline avec navigator.onLine
  */
 
@@ -26,9 +27,13 @@ const BASE_RETRY_DELAY = 1_000
 // Types de requêtes mutables (POST/PUT/PATCH/DELETE)
 const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
+// Marge de rafraîchissement proactif : 2 minutes avant l'expiration
+const REFRESH_BUFFER_MS = 2 * 60 * 1000
+
 class ApiClient {
   constructor() {
     this.baseUrl = API_BASE
+    this._refreshTimer = null
   }
 
   getToken() {
@@ -320,14 +325,57 @@ class ApiClient {
       expires_at: Date.now() + (data.expires_in || 900) * 1000  // default 15min
     }
     localStorage.setItem('tipsmana_token', JSON.stringify(token))
+    // Rafraîchissement proactif : planifier un renouvellement avant l'expiration
+    this._scheduleTokenRefresh()
   }
 
   _forceLogout() {
+    this._cancelScheduledRefresh()
     localStorage.removeItem('tipsmana_token')
     offlineStore.clearCache().catch(() => {})
     if (typeof window !== 'undefined' && window.location) {
       window.location.href = '/mobile/login'
     }
+  }
+
+  /**
+   * Planifie un rafraîchissement du token 2 minutes avant son expiration.
+   * Annule tout rafraîchissement déjà planifié avant de programmer le nouveau.
+   */
+  _scheduleTokenRefresh() {
+    this._cancelScheduledRefresh()
+    const token = this.getToken()
+    if (!token) return
+    const stored = localStorage.getItem('tipsmana_token')
+    if (!stored) return
+    try {
+      const parsed = JSON.parse(stored)
+      if (!parsed.expires_at) return
+      const delay = parsed.expires_at - Date.now() - REFRESH_BUFFER_MS
+      if (delay <= 0) return
+      this._refreshTimer = setTimeout(() => {
+        this._refreshTimer = null
+        this._refreshToken()
+      }, delay)
+    } catch { /* token invalide, pas de rafraîchissement planifié */ }
+  }
+
+  /**
+   * Annule le rafraîchissement proactif en cours.
+   */
+  _cancelScheduledRefresh() {
+    if (this._refreshTimer) {
+      clearTimeout(this._refreshTimer)
+      this._refreshTimer = null
+    }
+  }
+
+  /**
+   * Expose pour les appels externes (ex: authStore après login).
+   * Lit le token actuellement stocké et planifie un rafraîchissement proactif.
+   */
+  scheduleProactiveRefresh() {
+    this._scheduleTokenRefresh()
   }
 
   // Convenience methods

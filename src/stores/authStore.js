@@ -149,6 +149,8 @@ export const useAuthStore = defineStore('auth', () => {
       roleCode.value = selectedRole || establishment.value?.role_code || 'OWNER'
       roleName.value = establishment.value?.role_name || 'Boss'
       _persistSession()
+      // Rafraîchissement proactif du token : planifier un renouvellement avant l'expiration
+      api.scheduleProactiveRefresh()
       // Fetch notification count after login
       fetchNotificationCount()
       return true
