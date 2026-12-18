@@ -247,7 +247,7 @@ export const useAuthStore = defineStore('auth', () => {
   function quickLogin(role) {
     // Tous les rôles utilisent le même compte pour la démo
     // le rôle est stocké côté frontend uniquement
-    return login('boss@restoducoin.fr', 'RestoDuCoin2026!', role)
+    return login('boss@restoducoin.fr', 'Boss2026!X', role)
   }
 
   return { user, establishment, establishments, activeEstablishmentId, switchingEstablishment, roleCode, roleName, token, loading, error, notificationCount,
