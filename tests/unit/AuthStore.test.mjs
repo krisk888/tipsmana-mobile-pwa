@@ -157,6 +157,34 @@ describe('AuthStore', () => {
     })
   })
 
+  describe('quickLogin()', () => {
+    it('utilise le bon mot de passe Boss2026!X pour la connexion rapide', async () => {
+      authLogin.mockResolvedValue({
+        user: { first_name: 'Boss', last_name: 'Owner', email: 'boss@restoducoin.fr' },
+        establishments: [{ id: 1, role_code: 'OWNER', role_name: 'Boss' }],
+        token: 'fake-token',
+      })
+      loadToken.mockReturnValue({ access_token: 'fake-token' })
+
+      await store.quickLogin('OWNER')
+
+      expect(authLogin).toHaveBeenCalledWith('boss@restoducoin.fr', 'Boss2026!X', 'OWNER')
+    })
+
+    it('passe le roleCode demandé à login', async () => {
+      authLogin.mockResolvedValue({
+        user: { first_name: 'Chef', last_name: 'Cuisine', email: 'boss@restoducoin.fr' },
+        establishments: [{ id: 1, role_code: 'CUISINE', role_name: 'Chef cuisine' }],
+        token: 'fake-token',
+      })
+      loadToken.mockReturnValue({ access_token: 'fake-token' })
+
+      await store.quickLogin('CUISINE')
+
+      expect(authLogin).toHaveBeenCalledWith('boss@restoducoin.fr', 'Boss2026!X', 'CUISINE')
+    })
+  })
+
   describe('fetchNotificationCount()', () => {
     it('met à jour le compteur de notifications non lues', async () => {
       api.get.mockResolvedValue({

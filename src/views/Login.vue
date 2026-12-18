@@ -70,7 +70,7 @@ const { t } = useI18n()
 const router = useRouter()
 const authStore = useAuthStore()
 const email = ref('boss@restoducoin.fr')
-const password = ref('RestoDuCoin2026!')
+const password = ref('Boss2026!X')
 const loadingRole = ref(null)
 const error = ref('')
 
