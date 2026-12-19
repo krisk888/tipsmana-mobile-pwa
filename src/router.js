@@ -3,7 +3,7 @@ import { isAuthenticated } from './shared/auth'
 import { t, i18nReady, setLocale, hasSavedLocale, detectBrowserLocale } from './i18n'
 
 const routes = [
-  { path: '/login', name: 'Login', component: () => import('./views/Login.vue'), meta: { guest: true } },
+  { path: '/login', name: 'Login', component: () => import('./views/Login.vue'), meta: { guest: true, browserLocale: true } },
   { path: '/', redirect: '/pilot' },
   {
     path: '/pilot',
